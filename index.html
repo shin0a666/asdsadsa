@@ -79,11 +79,13 @@ function load(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x)return Ob
 function save(){localStorage.setItem(KEY,JSON.stringify(S));}
 function lvl(kind,key){const m=kind==="t"?S.t:S.d;return (m[key]&&m[key].l)||0;}
 function next(kind,key){const m=kind==="t"?S.t:S.d;return (m[key]&&m[key].next)||0;}
-function rate(kind,key,r){const m=kind==="t"?S.t:S.d;const o=m[key]||{l:0,next:0};
- if(r===1){o.l=Math.max(0,o.l-1);o.next=Date.now();}
+function rate(kind,key,r){const m=kind==="t"?S.t:S.d;const o=m[key]||{l:0,next:0,w:0};
+ if(r===1){o.l=Math.max(0,o.l-1);o.w=(o.w||0)+1;o.next=Date.now();}
  else if(r===2){o.l=Math.max(1,o.l);o.next=Date.now()+IV[o.l];}
- else{o.l=Math.min(5,o.l+1);o.next=Date.now()+IV[o.l];}
+ else{o.l=Math.min(5,o.l+1);o.w=Math.max(0,(o.w||0)-1);o.next=Date.now()+IV[o.l];}
  m[key]=o;save();}
+function wk(kind,key){const m=kind==="t"?S.t:S.d;return (m[key]&&m[key].w)||0;}
+function rank(kind,key){return lvl(kind,key)*100-wk(kind,key);}
 function due(kind,keys){const now=Date.now();return keys.filter(k=>next(kind,k)<=now);}
 const ALL_DATES=[...new Set(T.flatMap(t=>t.d))];
 const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
@@ -116,13 +118,27 @@ function renderStudy(){
  return `<div class="grid"><div>${left}</div><div>${right}</div></div>`;
 }
 
-function pickTicket(){const keys=T.map(t=>t.n);const d=due("t",keys);
- const pool=d.length?d:keys;return pool.sort((a,b)=>next("t",a)-next("t",b)||lvl("t",a)-lvl("t",b))[0];}
+const histT=[],histD=[];
+function pickFrom(kind,keys,exclude,hist){
+ const fresh=keys.filter(k=>k!==exclude&&!hist.includes(k));
+ const d=due(kind,fresh);
+ let pool=d.length?d:fresh;
+ if(!pool.length){const rest=keys.filter(k=>k!==exclude),d2=due(kind,rest);pool=d2.length?d2:rest;}
+ if(!pool.length)pool=keys;
+ const min=Math.min(...pool.map(k=>rank(kind,k)));
+ const low=pool.filter(k=>rank(kind,k)===min);
+ const pick=low[Math.floor(Math.random()*low.length)];
+ hist.push(pick);if(hist.length>6)hist.shift();
+ return pick;
+}
+function pickTicket(exclude){return pickFrom("t",T.map(t=>t.n),exclude,histT);}
+function nextTicket(){drill=pickTicket(drill);stage=0;start=Date.now();render();}
 function renderDrill(){
  const t=T.find(x=>x.n===drill);
  if(!t)return `<div class="card"><h2>Тренировка: пересказ билета</h2>
   <p>Правило: смотришь только на название билета, 60–90 секунд говоришь вслух, потом открываешь скелет и сверяешься. Не подглядывай раньше времени.</p>
-  <button class="btn pri" onclick="drill=pickTicket();stage=0;start=Date.now();render()">Начать</button></div>`;
+  <button class="btn pri" onclick="drill=pickTicket();stage=0;start=Date.now();render()">Начать</button>
+  <p class="mut">Сначала идут билеты, которые ты отметил как «не знаю» или «почти», остальные — в случайном порядке.</p></div>`;
  const st=stage;
  let body="";
  if(st>=1)body+=t.b.map(([h])=>`<h3>${esc(h)}</h3>`).join("");
@@ -137,10 +153,11 @@ function renderDrill(){
    ${st>=1?`<button class="btn" onclick="stage=0;render()">Скрыть</button>`:""}
   </div>
   ${st===3?`<div class="row" style="margin-top:14px"><span class="mut">Насколько полно:</span>
-   <button class="btn bad" onclick="rate('t',${t.n},1);drill=null;render()">Не знаю</button>
-   <button class="btn warn" onclick="rate('t',${t.n},2);drill=null;render()">Почти</button>
-   <button class="btn ok" onclick="rate('t',${t.n},3);drill=null;render()">Знаю</button></div>`:""}
-  <div class="row" style="margin-top:10px"><button class="btn mut" onclick="drill=null;render()">Другой билет</button></div></div>`;
+   <button class="btn bad" onclick="rate('t',${t.n},1);nextTicket()">Не знаю</button>
+   <button class="btn warn" onclick="rate('t',${t.n},2);nextTicket()">Почти</button>
+   <button class="btn ok" onclick="rate('t',${t.n},3);nextTicket()">Знаю</button></div>`:""}
+  <div class="row" style="margin-top:10px"><button class="btn" onclick="nextTicket()">Другой билет</button>
+  <button class="btn" onclick="drill=null;render()">В меню</button></div></div>`;
 }
 let stage=0,start=0,tmId=null;
 function tick(){clearInterval(tmId);tmId=setInterval(()=>{const e=document.getElementById("tm");
@@ -149,8 +166,7 @@ function tick(){clearInterval(tmId);tmId=setInterval(()=>{const e=document.getEl
 let dF=null;
 function setF(i){dF=[null,...ERAS][i];dd=null;render();}
 function datePool(){return dF?ALL_DATES.filter(d=>{const t=T.find(x=>x.d.includes(d));return t&&t.era===dF;}):ALL_DATES;}
-function pickDate(){const pool=datePool(),d=due("d",pool);
- const p=d.length?d:pool;return p.sort((a,b)=>next("d",a)-next("d",b)||lvl("d",a)-lvl("d",b))[0];}
+function pickDate(exclude){return pickFrom("d",datePool(),exclude,histD);}
 const split=s=>{const i=s.indexOf(" — ");return i<0?[s,""]:[s.slice(0,i),s.slice(i+3)];};
 function renderDates(){
  const d=dd,pool=datePool();
@@ -167,11 +183,12 @@ function renderDates(){
   <div class="big">${esc(front)}</div>
   ${rev?`<div class="idea" style="font-size:18px"><b>${esc(back)}</b></div>
    <div class="row" style="margin-top:14px">
-    <button class="btn bad" onclick="rate('d',dd,1);dd=pickDate();rev=false;render()">Не знаю</button>
-    <button class="btn warn" onclick="rate('d',dd,2);dd=pickDate();rev=false;render()">Почти</button>
-    <button class="btn ok" onclick="rate('d',dd,3);dd=pickDate();rev=false;render()">Знаю</button></div>`
+    <button class="btn bad" onclick="rate('d',dd,1);dd=pickDate(dd);rev=false;render()">Не знаю</button>
+    <button class="btn warn" onclick="rate('d',dd,2);dd=pickDate(dd);rev=false;render()">Почти</button>
+    <button class="btn ok" onclick="rate('d',dd,3);dd=pickDate(dd);rev=false;render()">Знаю</button></div>`
   :`<div class="row" style="margin-top:14px"><button class="btn pri" onclick="rev=true;render()">Показать ответ</button></div>`}
-  <div class="row" style="margin-top:10px"><button class="btn" onclick="dd=null;render()">К выбору блока</button></div>
+  <div class="row" style="margin-top:10px"><button class="btn" onclick="dd=pickDate(dd);rev=false;render()">Другая дата</button>
+  <button class="btn" onclick="dd=null;render()">К выбору блока</button></div>
   </div>`;
 }
 let rev=false;
