@@ -27,18 +27,26 @@ p{margin:7px 0}
 li{margin:3px 0}
 .mut{color:var(--mut);font-size:13px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:8px;cursor:pointer;font-size:14px}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 16px;min-height:44px;border-radius:10px;cursor:pointer;font-size:15px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .btn.ok{border-color:var(--ok);color:var(--ok)}
 .btn.warn{border-color:var(--warn);color:var(--warn)}
 .btn.bad{border-color:var(--bad);color:var(--bad)}
+.btn.on{border-width:2px;font-weight:700}
+.rate{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+.rate .btn{min-height:54px;font-size:16px;font-weight:600;border-width:2px;padding:8px 6px}
+@media(max-width:340px){.rate{grid-template-columns:1fr}}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{width:38px;height:34px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:13px;display:flex;align-items:center;justify-content:center}
-.chip.l0{background:var(--card)}
-.chip.l1{background:rgba(214,69,69,.18);border-color:rgba(214,69,69,.5)}
-.chip.l2{background:rgba(217,131,36,.18);border-color:rgba(217,131,36,.5)}
-.chip.l3,.chip.l4,.chip.l5{background:rgba(30,158,98,.18);border-color:rgba(30,158,98,.5)}
+.chip{width:42px;height:38px;border-radius:8px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center}
+.chip.m1{background:rgba(214,69,69,.2);border-color:rgba(214,69,69,.6)}
+.chip.m2{background:rgba(217,131,36,.2);border-color:rgba(217,131,36,.6)}
+.chip.m3{background:rgba(30,158,98,.2);border-color:rgba(30,158,98,.6)}
 .chip.sel{outline:2px solid var(--acc)}
+.tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:13px;border:1px solid var(--line)}
+.tag.m1{border-color:rgba(214,69,69,.6);color:var(--bad)}
+.tag.m2{border-color:rgba(217,131,36,.6);color:var(--warn)}
+.tag.m3{border-color:rgba(30,158,98,.6);color:var(--ok)}
+.note{background:rgba(47,111,237,.08);border-radius:8px;padding:10px 12px;margin-top:12px}
 .grid{display:grid;grid-template-columns:220px 1fr;gap:18px;align-items:start}
 @media(max-width:760px){.grid{grid-template-columns:1fr}}
 .dates{background:rgba(47,111,237,.08);border-radius:8px;padding:10px 12px;font-size:14px}
@@ -79,11 +87,16 @@ function load(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x)return Ob
 function save(){localStorage.setItem(KEY,JSON.stringify(S));}
 function lvl(kind,key){const m=kind==="t"?S.t:S.d;return (m[key]&&m[key].l)||0;}
 function next(kind,key){const m=kind==="t"?S.t:S.d;return (m[key]&&m[key].next)||0;}
-function rate(kind,key,r){const m=kind==="t"?S.t:S.d;const o=m[key]||{l:0,next:0,w:0};
+function rate(kind,key,r){const m=kind==="t"?S.t:S.d;const prev=m[key]?JSON.parse(JSON.stringify(m[key])):null;
+ const o=m[key]||{l:0,next:0,w:0};
  if(r===1){o.l=Math.max(0,o.l-1);o.w=(o.w||0)+1;o.next=Date.now();}
  else if(r===2){o.l=Math.max(1,o.l);o.next=Date.now()+IV[o.l];}
  else{o.l=Math.min(5,o.l+1);o.w=Math.max(0,(o.w||0)-1);o.next=Date.now()+IV[o.l];}
- m[key]=o;save();}
+ o.r=r;m[key]=o;save();return prev;}
+function restore(kind,key,prev){const m=kind==="t"?S.t:S.d;if(prev)m[key]=prev;else delete m[key];save();}
+function unrate(kind,key){const m=kind==="t"?S.t:S.d;delete m[key];save();}
+function markOf(kind,key){const m=kind==="t"?S.t:S.d;return (m[key]&&m[key].r)||0;}
+const MARK={0:"не отмечен",1:"Не знаю",2:"Почти",3:"Знаю"};
 function wk(kind,key){const m=kind==="t"?S.t:S.d;return (m[key]&&m[key].w)||0;}
 function rank(kind,key){return lvl(kind,key)*100-wk(kind,key);}
 function due(kind,keys){const now=Date.now();return keys.filter(k=>next(kind,k)<=now);}
@@ -93,9 +106,10 @@ const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
 function render(){
  document.getElementById("tabs").innerHTML=[["study","Билеты"],["drill","Тренировка"],["dates","Даты"],["quiz","Тест"],["sheet","Шпаргалка"],["plan","План"]]
   .map(([k,n])=>`<button class="${tab===k?'on':''}" onclick="setTab('${k}')">${n}</button>`).join("");
- const done=T.filter(t=>lvl("t",t.n)>=3).length;
+ const done=T.filter(t=>markOf("t",t.n)===3).length;
  document.getElementById("prog").style.width=(done/T.length*100)+"%";
- document.getElementById("stats").textContent=`Выучено ${done} из ${T.length} билетов · дат выучено ${ALL_DATES.filter(d=>lvl("d",d)>=3).length} из ${ALL_DATES.length}`;
+ const weak=T.filter(t=>markOf("t",t.n)===1).length;
+ document.getElementById("stats").textContent=`Знаю ${done} из ${T.length} · не знаю ${weak} · дат знаю ${ALL_DATES.filter(d=>markOf("d",d)===3).length} из ${ALL_DATES.length}`;
  const a=document.getElementById("app");
  a.innerHTML=({study:renderStudy,drill:renderDrill,dates:renderDates,quiz:renderQuiz,sheet:renderSheet,plan:renderPlan})[tab]();
  if(tab==="drill")tick();
@@ -104,17 +118,23 @@ function setTab(k){tab=k;if(k==="drill")drill=null;if(k==="dates")dd=null;if(k==
 
 function renderStudy(){
  const left=ERAS.map(e=>`<h3>${e}</h3><div class="chips">`+T.filter(t=>t.era===e).map(t=>
-  `<div class="chip l${lvl("t",t.n)} ${cur===t.n?'sel':''}" title="${esc(t.t)}" onclick="cur=${t.n};render()">${t.n}</div>`).join("")+"</div>").join("");
+  `<div class="chip m${markOf("t",t.n)} ${cur===t.n?'sel':''}" title="${esc(t.t)}" onclick="cur=${t.n};render()">${t.n}</div>`).join("")+"</div>").join("")
+  +`<div class="row no-print" style="margin-top:16px"><button class="btn" onclick="if(confirm('Сбросить все отметки по билетам и датам?')){S.t={};S.d={};save();render();}">Сбросить всё</button></div>`;
  const t=T.find(x=>x.n===cur);
- const right=t?`<div class="card"><div class="mut">Билет ${t.n} · ${t.era}</div><h2>${esc(t.t)}</h2>
+ const mk=markOf("t",t?t.n:0);
+ const right=t?`<div class="card"><div class="mut">Билет ${t.n} · ${t.era} · <span class="tag m${mk}">${MARK[mk]}</span></div><h2>${esc(t.t)}</h2>
   ${t.b.map(([h,ps])=>`<h3>${esc(h)}</h3>${ps.map(p=>`<p>${p}</p>`).join("")}`).join("")}
   ${t.d.length?`<h3>Ключевые даты</h3><div class="dates">${t.d.map(esc).join("<br>")}</div>`:""}
   <h3>Главная мысль</h3><div class="idea">${esc(t.idea)}</div>
-  <div class="row no-print" style="margin-top:14px"><span class="mut">Как знаю:</span>
-   <button class="btn bad" onclick="rate('t',${t.n},1);render()">Не знаю</button>
-   <button class="btn warn" onclick="rate('t',${t.n},2);render()">Почти</button>
-   <button class="btn ok" onclick="rate('t',${t.n},3);render()">Знаю</button></div></div>`
- :`<div class="card mut">Выбери билет слева. Сначала прочитай структуру, потом закрой текст и перескажи по заголовкам.</div>`;
+  <div class="no-print" style="margin-top:14px"><div class="mut">Отметка за билет:</div>
+   <div class="rate">
+    <button class="btn bad ${mk===1?'on':''}" onclick="rate('t',${t.n},1);render()">Не знаю</button>
+    <button class="btn warn ${mk===2?'on':''}" onclick="rate('t',${t.n},2);render()">Почти</button>
+    <button class="btn ok ${mk===3?'on':''}" onclick="rate('t',${t.n},3);render()">Знаю</button>
+   </div>
+   <div class="row" style="margin-top:10px">${mk?`<button class="btn" onclick="unrate('t',${t.n});render()">Снять отметку</button>`:""}</div>
+  </div></div>`
+ :`<div class="card mut">Выбери билет слева. Сначала прочитай структуру, потом закрой текст и перескажи по заголовкам.<br><br>Цвета: красный — «не знаю», жёлтый — «почти», зелёный — «знаю».</div>`;
  return `<div class="grid"><div>${left}</div><div>${right}</div></div>`;
 }
 
@@ -132,19 +152,22 @@ function pickFrom(kind,keys,exclude,hist){
  return pick;
 }
 function pickTicket(exclude){return pickFrom("t",T.map(t=>t.n),exclude,histT);}
-function nextTicket(){drill=pickTicket(drill);stage=0;start=Date.now();render();}
+let ratedNow=null,lastPrev=null;
+function rateDrill(n,r){lastPrev=rate("t",n,r);ratedNow=r;render();}
+function undoDrill(){if(ratedNow===null||!drill)return;restore("t",drill,lastPrev);ratedNow=null;lastPrev=null;render();}
+function nextTicket(){ratedNow=null;lastPrev=null;drill=pickTicket(drill);stage=0;start=Date.now();render();}
 function renderDrill(){
  const t=T.find(x=>x.n===drill);
  if(!t)return `<div class="card"><h2>Тренировка: пересказ билета</h2>
   <p>Правило: смотришь только на название билета, 60–90 секунд говоришь вслух, потом открываешь скелет и сверяешься. Не подглядывай раньше времени.</p>
-  <button class="btn pri" onclick="drill=pickTicket();stage=0;start=Date.now();render()">Начать</button>
+  <button class="btn pri" onclick="ratedNow=null;lastPrev=null;drill=pickTicket();stage=0;start=Date.now();render()">Начать</button>
   <p class="mut">Сначала идут билеты, которые ты отметил как «не знаю» или «почти», остальные — в случайном порядке.</p></div>`;
- const st=stage;
+ const st=stage,mk=markOf("t",t.n);
  let body="";
  if(st>=1)body+=t.b.map(([h])=>`<h3>${esc(h)}</h3>`).join("");
  if(st>=2)body+=t.b.map(([h,ps])=>`<h3>${esc(h)}</h3>${ps.map(p=>`<p>${p}</p>`).join("")}`).join("");
  if(st>=3)body+=(t.d.length?`<h3>Ключевые даты</h3><div class="dates">${t.d.map(esc).join("<br>")}</div>`:"")+`<h3>Главная мысль</h3><div class="idea">${esc(t.idea)}</div>`;
- return `<div class="card"><div class="mut">Билет ${t.n} · ${t.era} · <span class="timer" id="tm">0 с</span></div>
+ return `<div class="card"><div class="mut">Билет ${t.n} · ${t.era} · <span class="tag m${mk}">${MARK[mk]}</span> · <span class="timer" id="tm">0 с</span></div>
   <div class="big">${esc(t.t)}</div>
   ${st===0?'<p class="mut">Говори вслух: сначала назови 3–4 блока, потом наполни их.</p>':""}
   ${body}
@@ -152,11 +175,18 @@ function renderDrill(){
    ${st<3?`<button class="btn pri" onclick="stage++;render()">${["Показать структуру","Показать содержание","Показать даты и вывод"][st]}</button>`:""}
    ${st>=1?`<button class="btn" onclick="stage=0;render()">Скрыть</button>`:""}
   </div>
-  ${st===3?`<div class="row" style="margin-top:14px"><span class="mut">Насколько полно:</span>
-   <button class="btn bad" onclick="rate('t',${t.n},1);nextTicket()">Не знаю</button>
-   <button class="btn warn" onclick="rate('t',${t.n},2);nextTicket()">Почти</button>
-   <button class="btn ok" onclick="rate('t',${t.n},3);nextTicket()">Знаю</button></div>`:""}
-  <div class="row" style="margin-top:10px"><button class="btn" onclick="nextTicket()">Другой билет</button>
+  <div style="margin-top:16px"><div class="mut">Отметка за билет:</div>
+   <div class="rate">
+    <button class="btn bad ${mk===1?'on':''}" onclick="rateDrill(${t.n},1)">Не знаю</button>
+    <button class="btn warn ${mk===2?'on':''}" onclick="rateDrill(${t.n},2)">Почти</button>
+    <button class="btn ok ${mk===3?'on':''}" onclick="rateDrill(${t.n},3)">Знаю</button>
+   </div>
+   ${ratedNow!==null?`<div class="note"><b>Отмечено: ${MARK[ratedNow]}.</b> Билет остался на экране — можно проверить себя и нажать «Дальше».
+    <div class="row" style="margin-top:10px"><button class="btn pri" onclick="nextTicket()">Дальше</button>
+    <button class="btn" onclick="undoDrill()">Отменить отметку</button></div></div>`:""}
+  </div>
+  <div class="row" style="margin-top:12px"><button class="btn" onclick="nextTicket()">Другой билет</button>
+  ${mk&&ratedNow===null?`<button class="btn" onclick="unrate('t',${t.n});render()">Снять отметку</button>`:""}
   <button class="btn" onclick="drill=null;render()">В меню</button></div></div>`;
 }
 let stage=0,start=0,tmId=null;
@@ -164,7 +194,7 @@ function tick(){clearInterval(tmId);tmId=setInterval(()=>{const e=document.getEl
  if(!e){clearInterval(tmId);return;}e.textContent=Math.floor((Date.now()-start)/1000)+" с";},1000);}
 
 let dF=null;
-function setF(i){dF=[null,...ERAS][i];dd=null;render();}
+function setF(i){dF=[null,...ERAS][i];dd=null;dRated=null;dPrev=null;render();}
 function datePool(){return dF?ALL_DATES.filter(d=>{const t=T.find(x=>x.d.includes(d));return t&&t.era===dF;}):ALL_DATES;}
 function pickDate(exclude){return pickFrom("d",datePool(),exclude,histD);}
 const split=s=>{const i=s.indexOf(" — ");return i<0?[s,""]:[s.slice(0,i),s.slice(i+3)];};
@@ -174,23 +204,35 @@ function renderDates(){
   <p>Всего ${ALL_DATES.length} дат. Спрашивай в обе стороны: событие → год и год → событие.</p>
   <p class="mut">Учи даты блоком вместе с билетами дня, а не все сразу.</p>
   <div class="row" style="margin-bottom:10px">${[null,...ERAS].map((e,i)=>`<button class="btn ${dF===e?'pri':''}" onclick="setF(${i})">${e||"Все"}</button>`).join("")}</div>
-  <div class="row"><button class="btn pri" onclick="dd=pickDate();rev=false;render()">Начать (${pool.length} дат)</button>
+  <div class="row"><button class="btn pri" onclick="dRated=null;dPrev=null;dd=pickDate();rev=false;render()">Начать (${pool.length} дат)</button>
   <button class="btn" onclick="dir=dir==='e2y'?'y2e':'e2y';render()">Направление: ${dir==='e2y'?'событие → год':'год → событие'}</button></div></div>`;
  const [y,e]=split(d);
  const front=dir==="e2y"?e:y, back=dir==="e2y"?y:e;
  const left=pool.filter(x=>next("d",x)>Date.now()).length;
- return `<div class="card"><div class="mut">${dF||"Все даты"} · осталось на сегодня: ${left} из ${pool.length}</div>
+ const mk=markOf("d",d);
+ return `<div class="card"><div class="mut">${dF||"Все даты"} · осталось на сегодня: ${left} из ${pool.length} · <span class="tag m${mk}">${MARK[mk]}</span></div>
   <div class="big">${esc(front)}</div>
-  ${rev?`<div class="idea" style="font-size:18px"><b>${esc(back)}</b></div>
-   <div class="row" style="margin-top:14px">
-    <button class="btn bad" onclick="rate('d',dd,1);dd=pickDate(dd);rev=false;render()">Не знаю</button>
-    <button class="btn warn" onclick="rate('d',dd,2);dd=pickDate(dd);rev=false;render()">Почти</button>
-    <button class="btn ok" onclick="rate('d',dd,3);dd=pickDate(dd);rev=false;render()">Знаю</button></div>`
-  :`<div class="row" style="margin-top:14px"><button class="btn pri" onclick="rev=true;render()">Показать ответ</button></div>`}
-  <div class="row" style="margin-top:10px"><button class="btn" onclick="dd=pickDate(dd);rev=false;render()">Другая дата</button>
+  ${rev?`<div class="idea" style="font-size:18px"><b>${esc(back)}</b></div>`:""}
+  <div class="row" style="margin-top:14px">${rev?"":`<button class="btn pri" onclick="rev=true;render()">Показать ответ</button>`}</div>
+  <div style="margin-top:16px"><div class="mut">Отметка за дату:</div>
+   <div class="rate">
+    <button class="btn bad ${mk===1?'on':''}" onclick="rateDate(1)">Не знаю</button>
+    <button class="btn warn ${mk===2?'on':''}" onclick="rateDate(2)">Почти</button>
+    <button class="btn ok ${mk===3?'on':''}" onclick="rateDate(3)">Знаю</button>
+   </div>
+   ${dRated!==null?`<div class="note"><b>Отмечено: ${MARK[dRated]}.</b>
+    <div class="row" style="margin-top:10px"><button class="btn pri" onclick="nextDate()">Дальше</button>
+    <button class="btn" onclick="undoDate()">Отменить отметку</button></div></div>`:""}
+  </div>
+  <div class="row" style="margin-top:12px"><button class="btn" onclick="nextDate()">Другая дата</button>
+  ${mk&&dRated===null?`<button class="btn" onclick="unrate('d',dd);render()">Снять отметку</button>`:""}
   <button class="btn" onclick="dd=null;render()">К выбору блока</button></div>
   </div>`;
 }
+let dRated=null,dPrev=null;
+function rateDate(r){dPrev=rate("d",dd,r);dRated=r;rev=true;render();}
+function undoDate(){if(dRated===null||!dd)return;restore("d",dd,dPrev);dRated=null;dPrev=null;render();}
+function nextDate(){dRated=null;dPrev=null;dd=pickDate(dd);rev=false;render();}
 let rev=false;
 
 const rnd=a=>a[Math.floor(Math.random()*a.length)];
